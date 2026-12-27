@@ -15,7 +15,7 @@ kind: Pod
 spec:
   containers:
   - name: container
-    image: docker.io/vrubezhny/fedora-gtk3-mutter-java-node:f42-node24-libatomic
+    image: docker.io/akurtakov/fedora-gtk3-mutter-java-node:f45-node26-libatomic-1
     imagePullPolicy: IfNotPresent
     tty: true
     resources:
@@ -25,6 +25,11 @@ spec:
       requests:
         memory: "4Gi"
         cpu: "1000m"
+    volumeMounts:
+    - name: settings-xml
+      mountPath: /home/jenkins/.m2/settings.xml
+      subPath: settings.xml
+      readOnly: true
   - name: jnlp
     volumeMounts:
     - name: volume-known-hosts
@@ -125,7 +130,7 @@ BRANCH_NAME=${env.BRANCH_NAME}
                 }
               }
               if (env.PROMOTE == 'true') {
-                stash includes: '.mvn/**,pom.xml,**/pom.xml,repository/target/repository/**,org.eclipse.wildwebdeveloper.xml/**', name: 'container-stash'
+                stash includes: '.mvn/**,pom.xml,repository/promote/pom.xml,repository/target/repository/**', name: 'container-stash'
               }
             } else {
               mvn()
@@ -186,12 +191,14 @@ def void mvn() {
       clean \
       verify \
       -B \
+      -ntp \
       -fae \
       $MAVEN_PROFILES \
       -Ddownload.cache.skip=true \
       -Dmaven.test.error.ignore=true \
       -Dmaven.test.failure.ignore=true \
       -Dmaven.repo.local=$WORKSPACE/.m2/repository \
+      -s /home/jenkins/.m2/settings.xml \
       -Dgithub.api.token="${GITHUB_API_TOKEN}" \
       -Dtycho.pgp.signer.bc.secretKeys="${KEYRING}" \
     '''
@@ -203,7 +210,8 @@ def void promote() {
     mvn \
     verify \
     -B \
-    -pl :promote \
+    -ntp \
+    -f repository/promote/pom.xml \
     -Ppromote \
     -Dbuild.type=$BUILD_TYPE \
     -Dgit.commit=$GIT_COMMIT \

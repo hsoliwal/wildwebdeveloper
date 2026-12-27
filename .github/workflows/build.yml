@@ -132,16 +132,16 @@ jobs:
 
 
     - name: "Install: JDK ${{ env.JAVA_VERSION }} ☕"
-      uses: actions/setup-java@v6.2.0  # https://github.com/actions/setup-java
+      uses: actions/setup-java@v6.3.0  # https://github.com/actions/setup-java
       with:
         distribution: temurin
         java-version: ${{ env.JAVA_VERSION }}
 
 
-    - name: "Install: Node 24 🍵"
+    - name: "Install: Node 26 🍵"
       uses: actions/setup-node@v7
       with:
-        node-version: 24
+        node-version: 26
 
 
     - name: "Cache: Local Maven Repository"

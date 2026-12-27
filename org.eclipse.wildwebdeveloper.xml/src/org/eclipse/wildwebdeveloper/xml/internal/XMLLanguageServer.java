@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2019, 2023 Red Hat Inc. and others.
+ * Copyright (c) 2019, 2026 Red Hat Inc. and others.
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -64,7 +64,23 @@ public class XMLLanguageServer extends ProcessStreamConnectionProvider {
 	private static final String BINDING_WIZARD_SUPPORT_KEY = "bindingWizardSupport";
 	
 	private static enum CodeLensKind {
-		association;
+		association, 
+		references,
+		openUri("open.uri");
+		
+		private final String name;
+		
+		private CodeLensKind() {
+			this(null);
+		}
+		
+		private CodeLensKind(String name) {
+			this.name = name;
+		}
+		
+		public String getName() {
+			return name != null ? name : name();
+		}
 	}
 	
 	private static final XMLExtensionRegistry extensionJarRegistry = new XMLExtensionRegistry();
@@ -73,7 +89,7 @@ public class XMLLanguageServer extends ProcessStreamConnectionProvider {
 			.getDefinition(XML_LANGUAGE_SERVER_ID);
 	
 	private final IPropertyChangeListener psListener = event -> {
-		XMLPreferenceServerConstants.getLemminxPreference(event).ifPresent(pref -> {
+		XMLPreferenceServerConstants.getLemminxPreference(event).ifPresent(_ -> {
 			Map<String, Object> config = mergeCustomInitializationOptions(
 					extensionJarRegistry.getInitiatizationOptions());
 
@@ -82,7 +98,7 @@ public class XMLLanguageServer extends ProcessStreamConnectionProvider {
 					Collections.singletonMap(XML_KEY, ((Map) config.get(SETTINGS_KEY)).get(XML_KEY)));
 
 			LanguageServers.forProject(null).withPreferredServer(lemminxDefinition).excludeInactive()
-					.collectAll((w, ls) -> CompletableFuture.completedFuture(ls)).thenAccept(
+					.collectAll((_, ls) -> CompletableFuture.completedFuture(ls)).thenAccept(
 							lss -> lss.stream().forEach(ls -> ls.getWorkspaceService().didChangeConfiguration(params)));
 		});
 	};
@@ -208,12 +224,16 @@ public class XMLLanguageServer extends ProcessStreamConnectionProvider {
 
 	private static Object createExtendedClientCapabilities() {
 		Map<String, Object> extendedClientCapabilities = new HashMap<>();
+		// XML Command for CodeLens support
 		Map<String, Object> codeLens = new HashMap<>();
 		extendedClientCapabilities.put(CODE_LENS_KEY, codeLens);
 		Map<String, Object> codeLensKind = new HashMap<>();
 		codeLens.put(CODE_LENS_KIND_KEY, codeLensKind);
-		List<String> valueSet = Arrays.asList(CodeLensKind.association.name());
+		List<String> valueSet = Arrays.asList(CodeLensKind.association.getName(), //
+				CodeLensKind.references.getName(), //
+				CodeLensKind.openUri.getName());
 		codeLensKind.put(VALUE_SET_KEY, valueSet);
+		// Binding wizard support
 		extendedClientCapabilities.put(BINDING_WIZARD_SUPPORT_KEY, Boolean.TRUE);
 		return extendedClientCapabilities;
 	}
