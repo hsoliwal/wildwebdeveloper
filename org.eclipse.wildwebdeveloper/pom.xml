@@ -7,7 +7,7 @@
 		<version>1.0.0-SNAPSHOT</version>
 	</parent>
 	<packaging>eclipse-plugin</packaging>
-	<version>1.2.10-SNAPSHOT</version>
+	<version>1.3.0-SNAPSHOT</version>
 
 	<build>
 		<plugins>
@@ -42,7 +42,7 @@
 						<configuration>
 							<connectionUrl>scm:git:https://github.com/microsoft/vscode-eslint.git</connectionUrl>
 							<scmVersionType>tag</scmVersionType>
-							<scmVersion>release/3.0.24</scmVersion>
+							<scmVersion>release/3.0.34</scmVersion>
 							<basedir>${project.build.directory}</basedir>
 							<checkoutDirectory>${project.build.directory}/vscode-eslint-ls-package-json/extension</checkoutDirectory>
 							<skipCheckoutIfExists>true</skipCheckoutIfExists>
@@ -55,38 +55,41 @@
 				<artifactId>download-maven-plugin</artifactId>
 				<executions>
 					<execution>
+						<?m2e execute onConfiguration?>
 						<id>fetch-vscode</id>
 						<phase>generate-sources</phase>
 						<goals>
 							<goal>wget</goal>
 						</goals>
 						<configuration>
-							<url>https://vscode.download.prss.microsoft.com/dbazure/download/stable/69047191fc427f2f92828279aae1d90d8eeda7ab/code-stable-x64-1794340754.tar.gz</url>
+							<url>https://vscode.download.prss.microsoft.com/dbazure/download/stable/fd90a6deb021003d28f232fd2199a70348aa3d28/code-stable-x64-1796167592.tar.gz</url>
 							<unpack>true</unpack>
 							<outputDirectory>${project.build.directory}/vscode</outputDirectory>
 						</configuration>
 					</execution>
 					<execution>
+						<?m2e execute onConfiguration?>
 						<id>fetch-eslint-ls</id>
 						<phase>generate-sources</phase>
 						<goals>
 							<goal>wget</goal>
 						</goals>
 						<configuration>
-                            <url>https://dbaeumer.gallery.vsassets.io/_apis/public/gallery/publisher/dbaeumer/extension/vscode-eslint/3.0.24/assetbyname/Microsoft.VisualStudio.Services.VSIXPackage</url>
+                            <url>https://dbaeumer.gallery.vsassets.io/_apis/public/gallery/publisher/dbaeumer/extension/vscode-eslint/3.0.34/assetbyname/Microsoft.VisualStudio.Services.VSIXPackage</url>
 							<outputFileName>vscode-eslint-ls.zip</outputFileName>
 							<unpack>true</unpack>
 							<outputDirectory>${project.build.directory}/vscode-eslint-ls</outputDirectory>
 						</configuration>
 					</execution>
 					<execution>
+						<?m2e execute onConfiguration?>
 						<id>fetch-js-debug</id>
 						<phase>generate-sources</phase>
 						<goals>
 							<goal>wget</goal>
 						</goals>
 						<configuration>
-							<url>https://github.com/microsoft/vscode-js-debug/releases/download/v1.140.0/js-debug-dap-v1.140.0.tar.gz</url>
+							<url>https://github.com/microsoft/vscode-js-debug/releases/download/v1.140.1/js-debug-dap-v1.140.1.tar.gz</url>
 							<outputFileName>js-debug.tar.gz</outputFileName>
 							<unpack>true</unpack>
 							<outputDirectory>${project.basedir}</outputDirectory>
@@ -119,31 +122,12 @@
 				</executions>
 			</plugin>
 			<plugin>
-				<groupId>org.apache.maven.plugins</groupId>
-				<artifactId>maven-antrun-plugin</artifactId>
-				<version>3.2.0</version>
-				<executions>
-					<execution>
-						<id>remove package-lock before install</id>
-						<phase>compile</phase>
-						<goals>
-							<goal>run</goal>
-						</goals>
-						<configuration>
-							<target>
-								<delete
-									file="${project.directory}/package-lock.json" />
-							</target>
-						</configuration>
-					</execution>
-				</executions>
-			</plugin>
-			<plugin>
 				<groupId>org.codehaus.mojo</groupId>
 				<artifactId>exec-maven-plugin</artifactId>
-				<version>3.6.3</version>
+				<version>3.7.0</version>
 				<executions>
 					<execution>
+						<?m2e execute onConfiguration?>
 						<id>local install VSCode Language servers</id>
 						<goals>
 							<goal>exec</goal>
@@ -165,6 +149,7 @@
 						</configuration>
 					</execution>
 					<execution>
+						<?m2e execute onConfiguration?>
 						<id>provision servers and deps</id>
 						<goals>
 							<goal>exec</goal>
@@ -180,6 +165,7 @@
 								<arg>--ignore-scripts</arg>
 								<arg>--install-strategy=hoisted</arg>
 								<arg>--force</arg>
+								<arg>--no-fund</arg>
 <!-- The actual verions for the LS and other dependency NPM Modules are to be set in  './package.json file',
 	which is used to install the dependencies -->
 							</arguments>
@@ -210,6 +196,7 @@
 					<plugin>
 						<groupId>org.apache.maven.plugins</groupId>
 						<artifactId>maven-antrun-plugin</artifactId>
+						<version>3.2.0</version>
 					    <dependencies>
 							<dependency>
 								<groupId>ant-contrib</groupId>

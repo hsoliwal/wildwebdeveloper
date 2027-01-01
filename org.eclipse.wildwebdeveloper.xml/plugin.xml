@@ -25,7 +25,7 @@
 	<extension
 	      point="org.eclipse.ui.genericeditor.reconcilers">
 	   <reconciler
-	         class="org.eclipse.wildwebdeveloper.xml.internal.autoclose.XMLAutoCloseTagReconciler"
+	         class="org.eclipse.wildwebdeveloper.xml.internal.autoinsert.XMLAutoInsertReconciler"
 	         contentType="org.eclipse.core.runtime.xml">
 	   </reconciler>
 	</extension>
@@ -51,21 +51,21 @@
             file-extensions="dtd"
             id="org.eclipse.wildwebdeveloper.dtd"
             name="DTD"
-            priority="low">
+            priority="normal"> <!-- Here, "normal" is used to take precedence over "org.eclipse.tm4e.language_pack.xml" (priority "low"), which does not define an advanced TextMate DTD. -->
       </content-type>
       <!-- RelaxNG -->
       <content-type
             base-type="org.eclipse.core.runtime.xml"
             file-extensions="rng"
             id="org.eclipse.wildwebdeveloper.rng"
-            name="RNG"
+            name="RelaxNG"
             priority="low">
       </content-type>
       <content-type
             base-type="org.eclipse.core.runtime.text"
             file-extensions="rnc"
             id="org.eclipse.wildwebdeveloper.rnc"
-            name="RNC"
+            name="RelaxNG Compact Syntax"
             priority="low">
       </content-type>
    </extension>
@@ -98,6 +98,10 @@
       </contentTypeMapping>
       <contentTypeMapping
             contentType="org.eclipse.wildwebdeveloper.rng"
+            id="org.eclipse.wildwebdeveloper.xml">
+      </contentTypeMapping>
+      <contentTypeMapping
+            contentType="org.eclipse.wildwebdeveloper.rnc"
             id="org.eclipse.wildwebdeveloper.xml">
       </contentTypeMapping>
    </extension>
@@ -140,6 +144,16 @@
 
    <extension
          point="org.eclipse.tm4e.ui.samples">
+      <sample
+            name="DTD Sample"
+            path="snippets/dtd/sample.dtd"
+            scopeName="text.xml.dtd">
+      </sample>
+      <sample
+            name="RelaxNG Compact Syntax Sample"
+            path="snippets/rnc/sample.rnc"
+            scopeName="source.rnc">
+      </sample>
       <sample
             name="XML Sample"
             path="snippets/xml/sample.xml"
@@ -219,6 +233,18 @@
       <handler
             class="org.eclipse.wildwebdeveloper.xml.internal.commands.AssociateGrammarHandler"
             commandId="xml.open.binding.wizard">
+      </handler>
+      <handler
+            class="org.eclipse.wildwebdeveloper.xml.internal.commands.OpenUriHandler"
+            commandId="xml.open.uri">
+      </handler>
+      <handler
+            class="org.eclipse.wildwebdeveloper.xml.internal.commands.ShowReferencesHandler"
+            commandId="xml.show.references">
+      </handler>
+      <handler
+            class="org.eclipse.wildwebdeveloper.xml.internal.commands.UpdateConfigurationHandler"
+            commandId="xml.update.configuration">
       </handler>
    </extension>
 </plugin>

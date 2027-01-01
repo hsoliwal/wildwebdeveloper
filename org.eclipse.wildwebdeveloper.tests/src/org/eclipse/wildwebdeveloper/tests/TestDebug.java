@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2019 Red Hat Inc. and others.
+ * Copyright (c) 2019, 2026 Red Hat Inc. and others.
  *
  * This program and the accompanying materials are made available under the
  * terms of the Eclipse Public License v. 2.0 which is available at
@@ -14,11 +14,13 @@ package org.eclipse.wildwebdeveloper.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
@@ -29,6 +31,8 @@ import java.util.stream.Collectors;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.preferences.InstanceScope;
 import org.eclipse.debug.core.DebugException;
@@ -36,12 +40,12 @@ import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchConfigurationWorkingCopy;
 import org.eclipse.debug.core.ILaunchManager;
+import org.eclipse.debug.core.Launch;
 import org.eclipse.debug.core.model.IDebugTarget;
 import org.eclipse.debug.core.model.IProcess;
 import org.eclipse.debug.core.model.ISuspendResume;
 import org.eclipse.debug.core.model.IThread;
 import org.eclipse.debug.core.model.IVariable;
-import org.eclipse.debug.internal.core.LaunchManager;
 import org.eclipse.debug.ui.DebugUITools;
 import org.eclipse.debug.ui.actions.IToggleBreakpointsTarget;
 import org.eclipse.jface.dialogs.MessageDialogWithToggle;
@@ -56,14 +60,16 @@ import org.eclipse.ui.preferences.ScopedPreferenceStore;
 import org.eclipse.ui.tests.harness.util.DisplayHelper;
 import org.eclipse.ui.texteditor.ITextEditor;
 import org.eclipse.wildwebdeveloper.debug.LaunchConstants;
+import org.eclipse.wildwebdeveloper.debug.node.DebugAdapter;
+import org.eclipse.wildwebdeveloper.debug.node.NodeAttachDebugDelegate;
 import org.eclipse.wildwebdeveloper.debug.node.NodeRunDAPDebugDelegate;
 import org.eclipse.wildwebdeveloper.debug.node.NodeRunDebugLaunchShortcut;
+import org.eclipse.wildwebdeveloper.embedder.node.NodeJSManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
-@SuppressWarnings("restriction")
 @ExtendWith(AllCleanRule.class)
 public class TestDebug {
 
@@ -111,6 +117,76 @@ public class TestDebug {
     }
 
     @Test
+    public void testAttachHonorsCanceledMonitor() throws Exception {
+        final var config = launchManager
+                .getLaunchConfigurationType("org.eclipse.wildwebdeveloper.launchConfiguration.nodeDebugAttach")
+                .newInstance(ResourcesPlugin.getWorkspace().getRoot(), "canceledAttach");
+        config.setAttribute("address", "127.0.0.1");
+        config.setAttribute(LaunchConstants.PORT, 9229);
+        final ILaunch launch = new Launch(config, ILaunchManager.DEBUG_MODE, null);
+        launchManager.addLaunch(launch);
+        final var monitor = new NullProgressMonitor();
+        monitor.setCanceled(true);
+
+        final var error = assertThrows(CoreException.class,
+                () -> new NodeAttachDebugDelegate().launch(config, ILaunchManager.DEBUG_MODE, launch, monitor));
+        assertTrue(error.getStatus().getMessage().contains("canceled"), "Cancellation was not reported");
+        assertTrue(DisplayHelper.waitForCondition(Display.getDefault(), 5_000,
+                () -> Arrays.stream(launch.getProcesses()).allMatch(IProcess::isTerminated)), "Adapter process was not stopped");
+    }
+
+    @Test
+    public void testAdapterExitDuringStartupReportsErrorOutput() throws Exception {
+        final DebugAdapter adapter = startFakeAdapter("console.error('boom'); process.exit(1)");
+
+        final var error = assertThrows(CoreException.class,
+                () -> adapter.awaitListening(new NullProgressMonitor(), Duration.ofSeconds(10)));
+        assertTrue(error.getStatus().getMessage().contains("exited"), error.getStatus().getMessage());
+        assertTrue(error.getStatus().getMessage().contains("boom"), error.getStatus().getMessage());
+    }
+
+    @Test
+    public void testAdapterHandshakeTimeout() throws Exception {
+        final DebugAdapter adapter = startFakeAdapter("console.log('listening'); setInterval(() => {}, 1000)");
+        adapter.awaitListening(new NullProgressMonitor(), Duration.ofSeconds(10));
+
+        final var error = assertThrows(CoreException.class, () -> adapter.connect(new NullProgressMonitor(),
+                Duration.ofSeconds(1), TestDebug::waitForCancellation));
+        assertTrue(error.getStatus().getMessage().contains("did not complete"), error.getStatus().getMessage());
+    }
+
+    @Test
+    public void testAdapterExitDuringHandshake() throws Exception {
+        final DebugAdapter adapter = startFakeAdapter(
+                "console.log('listening'); setTimeout(() => { console.error('boom'); process.exit(1) }, 500)");
+        adapter.awaitListening(new NullProgressMonitor(), Duration.ofSeconds(10));
+
+        final var error = assertThrows(CoreException.class, () -> adapter.connect(new NullProgressMonitor(),
+                Duration.ofSeconds(30), TestDebug::waitForCancellation));
+        assertTrue(error.getStatus().getMessage().contains("exited"), error.getStatus().getMessage());
+        assertTrue(error.getStatus().getMessage().contains("boom"), error.getStatus().getMessage());
+    }
+
+    private DebugAdapter startFakeAdapter(String script) throws CoreException {
+        final ILaunch launch = new Launch(null, ILaunchManager.DEBUG_MODE, null);
+        return DebugAdapter.start(launch,
+                new String[] { NodeJSManager.getNodeJsLocation().getAbsolutePath(), "-e", script },
+                new File(System.getProperty("user.dir")));
+    }
+
+    /** Like LSP4E, returns normally once canceled. */
+    private static void waitForCancellation(IProgressMonitor monitor) {
+        while (!monitor.isCanceled()) {
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    @Test
     public void testRunExpandEnv() throws Exception {
         File f = File.createTempFile("testEnv", ".js");
         f.deleteOnExit();
@@ -119,7 +195,7 @@ public class TestDebug {
                 .getLaunchConfigurationType(NodeRunDAPDebugDelegate.ID)
                 .newInstance(ResourcesPlugin.getWorkspace().getRoot(), f.getName());
         launchConfig.setAttribute(LaunchConstants.PROGRAM, f.getAbsolutePath());
-        launchConfig.setAttribute(LaunchManager.ATTR_ENVIRONMENT_VARIABLES, Map.of("ECLIPSE_HOME", "${eclipse_home}"));
+        launchConfig.setAttribute(ILaunchManager.ATTR_ENVIRONMENT_VARIABLES, Map.of("ECLIPSE_HOME", "${eclipse_home}"));
         launchConfig.setAttribute(DebugPlugin.ATTR_CAPTURE_OUTPUT, true);
         ILaunch launch = launchConfig.launch(ILaunchManager.RUN_MODE, new NullProgressMonitor());
         assertTrue(DisplayHelper.waitForCondition(Display.getDefault(), 120_000, launch::isTerminated),
@@ -241,7 +317,7 @@ public class TestDebug {
                     continue;
                 }
                 sb.append("PID ").append(process.pid()); //$NON-NLS-1$
-                process.info().command().ifPresent(c -> sb.append(" alive=").append(process.isAlive())); //$NON-NLS-1$
+                process.info().command().ifPresent(_ -> sb.append(" alive=").append(process.isAlive())); //$NON-NLS-1$
                 sb.append(": ").append(commandLine).append('\n'); //$NON-NLS-1$
                 try {
                     String environ = Files.readString(Path.of("/proc/" + process.pid() + "/environ")); //$NON-NLS-1$ //$NON-NLS-2$

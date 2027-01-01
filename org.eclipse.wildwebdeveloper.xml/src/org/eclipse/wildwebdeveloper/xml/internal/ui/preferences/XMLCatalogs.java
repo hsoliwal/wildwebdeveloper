@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2021, 2025 Red Hat Inc. and others.
+ * Copyright (c) 2021, 2026 Red Hat Inc. and others.
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -13,7 +13,6 @@ import static org.eclipse.wildwebdeveloper.xml.internal.ui.preferences.XMLPrefer
 
 import java.io.File;
 import java.io.IOException;
-import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
@@ -23,8 +22,10 @@ import java.util.Comparator;
 import java.util.Set;
 import java.util.TreeSet;
 
+import org.eclipse.core.runtime.ContributorFactoryOSGi;
 import org.eclipse.core.runtime.FileLocator;
 import org.eclipse.core.runtime.IConfigurationElement;
+import org.eclipse.core.runtime.IExtensionRegistry;
 import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.InvalidRegistryObjectException;
 import org.eclipse.core.runtime.Path;
@@ -33,6 +34,8 @@ import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.wildwebdeveloper.xml.internal.Activator;
 
 public class XMLCatalogs {
+
+	private static final String WTP_CATALOG_CONTRIBUTIONS = "org.eclipse.wst.xml.core.catalogContributions";
 
 	private static final Comparator<File> FILE_CASE_INSENSITIVE_ORDER = Comparator.comparing(File::getAbsolutePath, String.CASE_INSENSITIVE_ORDER);
 	private static final File SYSTEM_CATALOG = Activator.getDefault().getStateLocation().append("system-catalog.xml").toFile();
@@ -61,8 +64,14 @@ public class XMLCatalogs {
 			<!DOCTYPE catalog PUBLIC "-//OASIS//DTD Entity Resolution XML Catalog V1.0//EN" "http://www.oasis-open.org/committees/entity/release/1.0/catalog.dtd">
 			<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public">
 			""");
-		Arrays.stream(Platform.getExtensionRegistry()
-				.getConfigurationElementsFor("org.eclipse.wst.xml.core.catalogContributions"))
+		// Look the extensions up by contributor and not by extension point, as the
+		// extension point is only declared when WTP is installed. Extensions to an
+		// undeclared extension point are only returned when queried by contributor.
+		IExtensionRegistry registry = Platform.getExtensionRegistry();
+		Arrays.stream(Activator.getDefault().getBundle().getBundleContext().getBundles())
+				.flatMap(bundle -> Arrays.stream(registry.getExtensions(ContributorFactoryOSGi.createContributor(bundle))))
+				.filter(extension -> WTP_CATALOG_CONTRIBUTIONS.equals(extension.getExtensionPointUniqueIdentifier()))
+				.flatMap(extension -> Arrays.stream(extension.getConfigurationElements()))
 				.filter(element -> "catalogContribution".equals(element.getName()))
 				.flatMap(element -> Arrays.stream(element.getChildren())).forEach(element -> {
 					switch (element.getName()) {
@@ -142,7 +151,7 @@ public class XMLCatalogs {
 					ILog.get().warn("A URL object was not found for the given URI " + uri + " from " + contributorName);
 					return null;
 				}
-			} catch (InvalidRegistryObjectException | URISyntaxException | MalformedURLException e) {
+			} catch (InvalidRegistryObjectException | URISyntaxException e) {
 				ILog.get().error(e.getMessage(), e);
 				return null;
 			}
@@ -189,9 +198,9 @@ public class XMLCatalogs {
 	 * 
 	 * @param url URL to convert
 	 * @return converted URI
-	 * @throws MalformedURLException Error creating a
+	 * @throws URISyntaxException if the URL can't be converted to a URI
 	 */
-	private static URI convertToURI(URL url) throws URISyntaxException, MalformedURLException {
+	private static URI convertToURI(URL url) throws URISyntaxException {
 		if ("file".equals(url.getProtocol())) {
 			return new URI(url.getProtocol(), url.getAuthority(), url.getPath(), null, null);
 		}
@@ -212,9 +221,10 @@ public class XMLCatalogs {
 				jarURLString = jarURLString.substring(0, startEntry);
 			}
 
-			// convert JAR-URL
-			URL jarURL = new URL(jarURLString);
-			URI jarURI = convertToURI(jarURL);
+			// convert JAR-URL, quoting the characters that are not valid in a URI
+			URI jarURI = jarURLString.startsWith("file:")
+					? new URI("file", null, jarURLString.substring("file:".length()), null)
+					: new URI(jarURLString);
 
 			// build URI with valid JAR-URL by replacing the URL of the JAR with the valid
 			// one

@@ -43,7 +43,9 @@ jobs:
         - language: actions
           build-mode: none
         - language: java-kotlin
-          build-mode: none
+          # buildless analysis can't resolve the p2 dependencies of the Tycho build,
+          # which makes types unknown and causes false unused/unread results
+          build-mode: manual
         - language: javascript-typescript
           build-mode: none
         #- language: python
@@ -81,16 +83,23 @@ jobs:
 
     # CodeQL executes https://github.com/ferstl/depgraph-maven-plugin
     - name: "Install: JDK 25 for Maven/Tycho ☕"
-      uses: actions/setup-java@v6.2.0  # https://github.com/actions/setup-java
+      uses: actions/setup-java@v6.3.0  # https://github.com/actions/setup-java
       if: matrix.language == 'java-kotlin'
       with:
         distribution: temurin
         java-version: 25
 
 
+    - name: "Install: Node 26 🍵"
+      uses: actions/setup-node@v7
+      if: matrix.language == 'java-kotlin'
+      with:
+        node-version: 26
+
+
     # https://docs.github.com/en/code-security/code-scanning
     - name: Initialize CodeQL
-      uses: github/codeql-action/init@v4.39.3  # https://github.com/github/codeql-action
+      uses: github/codeql-action/init@v4.39.7  # https://github.com/github/codeql-action
       with:
         languages: ${{ matrix.language }}
         # https://github.com/github/codeql-action#build-modes
@@ -99,7 +108,12 @@ jobs:
         queries: +security-and-quality
 
 
+    - name: "Build: Java sources for CodeQL"
+      if: matrix.build-mode == 'manual'
+      run: ./mvnw -B -ntp compile
+
+
     - name: Perform CodeQL Analysis
-      uses: github/codeql-action/analyze@v4.39.3  # https://github.com/github/codeql-action
+      uses: github/codeql-action/analyze@v4.39.7  # https://github.com/github/codeql-action
       with:
         category: "/language:${{matrix.language}}"

@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2019 Red Hat Inc. and others.
+ * Copyright (c) 2019, 2026 Red Hat Inc. and others.
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -16,7 +16,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.PrintWriter;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -24,6 +23,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.stream.Collectors;
@@ -33,7 +33,6 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
-import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.Plugin;
@@ -41,7 +40,12 @@ import org.eclipse.jface.preference.PreferenceDialog;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.jface.text.TextSelection;
 import org.eclipse.jface.text.contentassist.ICompletionProposal;
+import org.eclipse.lsp4e.LSPEclipseUtils;
+import org.eclipse.lsp4e.LanguageServers;
 import org.eclipse.lsp4e.operations.completion.LSContentAssistProcessor;
+import org.eclipse.lsp4j.DocumentSymbolParams;
+import org.eclipse.lsp4j.ServerCapabilities;
+import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.dialogs.PreferencesUtil;
 import org.eclipse.ui.ide.IDE;
@@ -70,49 +74,50 @@ public class TestXML {
 		project.open(null);
 	}
 
+	/**
+	 * Waits until the language server has parsed the document as opened, so that
+	 * a following edit does not race with the parse triggered by didOpen (which
+	 * can leave LemMinX with a stale model and no diagnostics for the edit).
+	 */
+	private static void waitForDocumentParsed(IDocument document) throws Exception {
+		assertFalse(LanguageServers.forDocument(document) //
+				.withCapability(ServerCapabilities::getDocumentSymbolProvider) //
+				.collectAll(ls -> ls.getTextDocumentService().documentSymbol(new DocumentSymbolParams(
+						new TextDocumentIdentifier(LSPEclipseUtils.toUri(document).toString())))) //
+				.get(5, TimeUnit.SECONDS).isEmpty(), "No language server answered for the document");
+	}
+
 	@Test
 	public void testXMLFile() throws Exception {
 		final IFile file = project.getFile("blah.xml");
 		file.create("FAIL".getBytes(), true, false, null);
 		ITextEditor editor = (ITextEditor) IDE.openEditor(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage(), file);
-		editor.getDocumentProvider().getDocument(editor.getEditorInput()).set("<plugin></");
-		assertTrue(DisplayHelper.waitForCondition(PlatformUI.getWorkbench().getDisplay(), 5000, () -> {
-			try {
-				return file.findMarkers("org.eclipse.lsp4e.diagnostic", true, IResource.DEPTH_ZERO).length != 0;
-			} catch (CoreException e) {
-				return false;
-			}
-		}), "Diagnostic not published");
+		IDocument document = editor.getDocumentProvider().getDocument(editor.getEditorInput());
+		waitForDocumentParsed(document);
+		document.set("<plugin></");
+		assertTrue(Utils.waitForDiagnostic(file, 5000), "Diagnostic not published");
 	}
 
 	@Test
 	public void testXSLFile() throws Exception {
 		final IFile file = project.getFile("blah.xsl");
-		file.create("FAIL".getBytes(), true, false, null);
+		file.create(new byte[0], true, false, null);
 		ITextEditor editor = (ITextEditor) IDE.openEditor(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage(), file);
-		editor.getDocumentProvider().getDocument(editor.getEditorInput()).set("FAIL");
-		assertTrue(DisplayHelper.waitForCondition(PlatformUI.getWorkbench().getDisplay(), 5000, () -> {
-			try {
-				return file.findMarkers("org.eclipse.lsp4e.diagnostic", true, IResource.DEPTH_ZERO).length != 0;
-			} catch (CoreException e) {
-				return false;
-			}
-		}), "Diagnostic not published");
+		IDocument document = editor.getDocumentProvider().getDocument(editor.getEditorInput());
+		waitForDocumentParsed(document);
+		document.set("FAIL");
+		assertTrue(Utils.waitForDiagnostic(file, 5000), "Diagnostic not published");
 	}
 
 	@Test
 	public void testXSDFile() throws Exception {
 		final IFile file = project.getFile("blah.xsd");
-		file.create("FAIL".getBytes(), true, false, null);
+		file.create(new byte[0], true, false, null);
 		ITextEditor editor = (ITextEditor) IDE.openEditor(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage(), file);
-		editor.getDocumentProvider().getDocument(editor.getEditorInput()).set("a<");
-		assertTrue(DisplayHelper.waitForCondition(PlatformUI.getWorkbench().getDisplay(), 5000, () -> {
-			try {
-				return file.findMarkers("org.eclipse.lsp4e.diagnostic", true, IResource.DEPTH_ZERO).length != 0;
-			} catch (CoreException e) {
-				return false;
-			}
-		}), "Diagnostic not published");
+		IDocument document = editor.getDocumentProvider().getDocument(editor.getEditorInput());
+		waitForDocumentParsed(document);
+		document.set("a<");
+		assertTrue(Utils.waitForDiagnostic(file, 5000), "Diagnostic not published");
 	}
 
 	@Test
@@ -120,22 +125,22 @@ public class TestXML {
 		final IFile file = project.getFile("blah.dtd");
 		file.create("FAIL".getBytes(), true, false, null);
 		ITextEditor editor = (ITextEditor) IDE.openEditor(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage(), file);
-		editor.getDocumentProvider().getDocument(editor.getEditorInput()).set("<!--<!-- -->");
-		assertTrue(DisplayHelper.waitForCondition(PlatformUI.getWorkbench().getDisplay(), 5000, () -> {
-			try {
-				return file.findMarkers("org.eclipse.lsp4e.diagnostic", true, IResource.DEPTH_ZERO).length != 0;
-			} catch (CoreException e) {
-				return false;
-			}
-		}), "Diagnostic not published");
+		IDocument document = editor.getDocumentProvider().getDocument(editor.getEditorInput());
+		waitForDocumentParsed(document);
+		document.set("<!--<!-- -->");
+		assertTrue(Utils.waitForDiagnostic(file, 5000), "Diagnostic not published");
 	}
 
 	@Test
 	public void testComplexXML() throws Exception {
 		final IFile file = project.getFile("blah.xml");
-		String content = "<layout:BlockLayoutCell\n" + "	xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"	\n"
-				+ "    xsi:schemaLocation=\"sap.ui.layout https://openui5.hana.ondemand.com/downloads/schemas/sap.ui.layout.xsd\"\n"
-				+ "	xmlns:layout=\"sap.ui.layout\">\n" + "    |\n" + "</layout:BlockLayoutCell>";
+		String content = """
+				<layout:BlockLayoutCell
+					xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+				    xsi:schemaLocation="sap.ui.layout https://openui5.hana.ondemand.com/downloads/schemas/sap.ui.layout.xsd"
+					xmlns:layout="sap.ui.layout">
+				    |
+				</layout:BlockLayoutCell>""";
 		int offset = content.indexOf('|');
 		content = content.replace("|", "");
 		file.create(content.getBytes(), true, false, null);
@@ -178,44 +183,46 @@ public class TestXML {
 
 			// Manifest
 			bundleJarOut.putNextEntry(new JarEntry("META-INF/MANIFEST.MF"));
-			PrintWriter fileOut = new PrintWriter(bundleJarOut, true, StandardCharsets.UTF_8);
-			fileOut.println("Manifest-Version: 1.0");
-			fileOut.println("Bundle-ManifestVersion: 2");
-			fileOut.println("Bundle-Name: XML-Catalog-Test");
-			fileOut.println("Bundle-SymbolicName: org.eclipse.wildwebdeveloper.test.xmlcatalog;singleton:=true");
-			fileOut.println("Bundle-Version: 0.0.1");
-			fileOut.println("Require-Bundle: org.eclipse.wst.xml.core");
+			bundleJarOut.write("""
+				Manifest-Version: 1.0
+				Bundle-ManifestVersion: 2
+				Bundle-Name: XML-Catalog-Test
+				Bundle-SymbolicName: org.eclipse.wildwebdeveloper.test.xmlcatalog;singleton:=true
+				Bundle-Version: 0.0.1
+				""".getBytes(StandardCharsets.UTF_8));
+			bundleJarOut.closeEntry();
 
 			// plugin.xml
 			bundleJarOut.putNextEntry(new JarEntry("plugin.xml"));
-			fileOut = new PrintWriter(bundleJarOut, true, StandardCharsets.UTF_8);
-			fileOut.println("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-			fileOut.println("<?eclipse version=\"3.0\"?>");
-			fileOut.println("<plugin>");
-			fileOut.println("<extension point=\"org.eclipse.wst.xml.core.catalogContributions\">");
-			fileOut.println("<catalogContribution id=\"Test\">");
-			fileOut.println("<uri name=\"http://eclipse.org/wildwebdeveloper/test\" ");
-			fileOut.println("uri=\"/org/eclipse/wildwebdeveloper/test/schema.xsd\"/>");
-			fileOut.println("</catalogContribution>");
-			fileOut.println("</extension>");
-			fileOut.println("</plugin>");
+			bundleJarOut.write("""
+				<?xml version="1.0" encoding="UTF-8"?>
+				<?eclipse version="3.0"?>
+				<plugin>
+				  <extension point="org.eclipse.wst.xml.core.catalogContributions">
+				    <catalogContribution id="Test">
+				      <uri name="http://eclipse.org/wildwebdeveloper/test"
+				           uri="/org/eclipse/wildwebdeveloper/test/schema.xsd"/>
+				    </catalogContribution>
+				  </extension>
+				</plugin>
+				""".getBytes(StandardCharsets.UTF_8));
+			bundleJarOut.closeEntry();
 
 			// Schema in Jar
 			bundleJarOut.putNextEntry(new JarEntry("org/eclipse/wildwebdeveloper/test/schema.xsd"));
-			fileOut = new PrintWriter(bundleJarOut, true, StandardCharsets.UTF_8);
-			fileOut.println("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-			fileOut.println(
-					"<xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" targetNamespace=\"http://eclipse.org/wildwebdeveloper/test\" xmlns:com=\"http://acme.com/order\">");
-			fileOut.println("<xs:element name=\"order\" type=\"com:ordertype\" />");
-			fileOut.println("<xs:complexType name=\"ordertype\">");
-			fileOut.println("<xs:sequence>");
-			fileOut.println("<xs:element name=\"person\" type=\"xs:string\" />");
-			fileOut.println("<xs:element name=\"item\" maxOccurs=\"unbounded\" type=\"xs:string\" />");
-			fileOut.println("</xs:sequence>");
-			fileOut.println("<xs:attribute name=\"orderid\" type=\"xs:string\" use=\"required\" />");
-			fileOut.println("</xs:complexType>");
-			fileOut.println("</xs:schema>");
-
+			bundleJarOut.write("""
+				<?xml version="1.0" encoding="UTF-8"?>
+				<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="http://eclipse.org/wildwebdeveloper/test" xmlns:com="http://acme.com/order">
+				<xs:element name="order" type="com:ordertype" />
+				<xs:complexType name="ordertype">
+				<xs:sequence>
+				<xs:element name="person" type="xs:string" />
+				<xs:element name="item" maxOccurs="unbounded" type="xs:string" />
+				</xs:sequence>
+				<xs:attribute name="orderid" type="xs:string" use="required" />
+				</xs:complexType>
+				</xs:schema>
+				""".getBytes(StandardCharsets.UTF_8));
 			bundleJarOut.closeEntry();
 		}
 
@@ -346,7 +353,6 @@ public class TestXML {
 				Bundle-Name: XML-Catalog-HTTPS-Test
 				Bundle-SymbolicName: org.eclipse.wildwebdeveloper.test.xmlcatalog.https;singleton:=true
 				Bundle-Version: 0.0.1
-				Require-Bundle: org.eclipse.wst.xml.core
 				""".getBytes(StandardCharsets.UTF_8));
 			bundleJarOut.closeEntry();
 

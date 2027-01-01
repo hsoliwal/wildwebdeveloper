@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2019, 2023 Red Hat Inc. and others.
+ * Copyright (c) 2019, 2026 Red Hat Inc. and others.
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -36,7 +36,6 @@ import org.eclipse.ui.IViewReference;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.ide.IDE;
-import org.eclipse.ui.tests.harness.util.DisplayHelper;
 import org.eclipse.ui.texteditor.AbstractTextEditor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -65,14 +64,13 @@ public class TestTypeScript {
 		AbstractTextEditor editor = (AbstractTextEditor) IDE
 				.openEditor(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage(), file);
 		IDocument document = LSPEclipseUtils.getDocument(editor);
-		DisplayHelper.sleep(2000); // Give time for LS to initialize enough before making edit and sending a
-									// didChange
+		Utils.waitForLanguageServer(document, "org.eclipse.wildwebdeveloper.jsts", 20000);
 		HoverParams params = new HoverParams(new TextDocumentIdentifier(LSPEclipseUtils.toUri(document).toString()),
 				new Position(0, 18));
 
 		List<LanguageServer> languageServers = new ArrayList<>();
 		LanguageServers.forDocument(document).withCapability(ServerCapabilities::getHoverProvider)
-				.collectAll((w, ls) -> CompletableFuture.completedFuture(ls)).thenAccept(languageServers::addAll)
+				.collectAll((_, ls) -> CompletableFuture.completedFuture(ls)).thenAccept(languageServers::addAll)
 				.get(500, TimeUnit.MILLISECONDS);
 		assertFalse(languageServers.isEmpty());
 
