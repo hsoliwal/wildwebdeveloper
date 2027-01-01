@@ -33,3 +33,10 @@ This follows the URL behavior described in
 [Apache Maven Wrapper #504](https://github.com/apache/maven-wrapper/pull/504).
 Use single-line properties with an equals sign. Unicode escape decoding
 and line continuations are outside this test.
+
+## A final equals sign in a URL
+
+The Unix launcher splits each property at its first equals sign. A final
+equals sign in the URL belongs to the value, including when Java escapes it.
+The regression test moves the cached launcher to the expected directory
+so that dropping the last character cannot select the previous fixture.
